@@ -1,8 +1,7 @@
 -- ============================================================================
--- ANIM HUB | loader.lua
+-- ANIM HUB | loader.lua (raiz)
 -- Splash: "made by" (branco) -> "giselecorreglian" (roxo)
 -- Icone: rbxassetid://12434169015
--- Carrega o hub.lua apos a tela de loading
 -- ============================================================================
 
 local Players = game:GetService("Players")
@@ -15,13 +14,8 @@ local SoundService = game:GetService("SoundService")
 local ICON_ASSET_ID = "rbxassetid://12434169015"
 local AUTHOR = "giselecorreglian"
 local REPO_RAW = "https://raw.githubusercontent.com/garitogameslive-ui/anim-hub/main/"
-local BUILD_ID = "anim-hub-v1.0"
-local LOCAL_HUB_FILE = "AnimHub/hub.lua"
-
-local HUB_CANDIDATES = {
-	"hub.lua",
-	"src/hub.lua",
-}
+local BUILD_ID = "anim-hub-r6-modular-v1.0"
+local LOCAL_ROOT = "AnimHub"
 
 local DEVICE_OPTIONS = {
 	{ id = "Mobile", label = "Mobile (Celular)", desc = "Toque rapido + UI compacta" },
@@ -37,12 +31,8 @@ local PlayerGui = LocalPlayer:FindFirstChildOfClass("PlayerGui") or LocalPlayer:
 if not PlayerGui then return end
 
 for _, oldName in ipairs({
-	"AnimHub_Splash",
-	"AnimHub_Loading",
-	"AnimHub_Picker",
-	"AnimHub_Main",
-	"AnimHub_Mini",
-	"AnimHub_Toasts",
+	"AnimHub_Splash", "AnimHub_Loading", "AnimHub_Picker",
+	"AnimHub_Main", "AnimHub_Mini", "AnimHub_Toasts",
 }) do
 	local old = PlayerGui:FindFirstChild(oldName)
 	if old then pcall(function() old:Destroy() end) end
@@ -54,7 +44,7 @@ local function httpGetDetailed(url)
 		ok, body = pcall(function() return game:HttpGet(url) end)
 	end
 	if not ok then return nil, "HttpGet erro: " .. tostring(body) end
-	if #body < 20 then return nil, "Resposta vazia" end
+	if #body < 16 then return nil, "Resposta curta" end
 	body = body:gsub("\r\n", "\n")
 	local head = body:sub(1, 220):lower()
 	if head:find("<!doctype html", 1, true) or head:find("<html", 1, true) or head:find("404: not found", 1, true) then
@@ -63,13 +53,23 @@ local function httpGetDetailed(url)
 	return body, nil
 end
 
-local function fetchRaw(path)
-	local clean = tostring(path or ""):gsub("^/+", "")
+local function fetchRaw(relPath)
+	local clean = tostring(relPath or ""):gsub("^/+", "")
+	if type(_G.AnimHubModules) == "table" and type(_G.AnimHubModules[clean]) == "string" then
+		return _G.AnimHubModules[clean], nil
+	end
+	local localPath = LOCAL_ROOT .. "/" .. clean
+	if type(isfile) == "function" and type(readfile) == "function" and isfile(localPath) then
+		local ok, data = pcall(readfile, localPath)
+		if ok and type(data) == "string" and #data >= 16 then
+			return data:gsub("\r\n", "\n"), nil
+		end
+	end
 	local bases = {
 		REPO_RAW,
 		"https://raw.githubusercontent.com/garitogameslive-ui/anim-hub/refs/heads/main/",
 	}
-	local lastErr = "Falha ao baixar " .. clean
+	local lastErr = "Falha em " .. clean
 	for _, base in ipairs(bases) do
 		local nonce = tostring(os.clock()):gsub("%.", "") .. "_" .. tostring(math.random(1000, 9999))
 		local src, err = httpGetDetailed(base .. clean .. "?cb=" .. nonce)
@@ -82,11 +82,11 @@ local function fetchRaw(path)
 end
 
 local function compileSource(src, chunkName)
-	local loaderFn = (type(loadstring) == "function" and loadstring) or (type(load) == "function" and load)
-	if not loaderFn then return nil, "Sem suporte a loadstring" end
-	local ok, fnOrErr = pcall(loaderFn, src, chunkName)
-	if not ok or type(fnOrErr) ~= "function" then return nil, tostring(fnOrErr) end
-	return fnOrErr, nil
+	local fn = (type(loadstring) == "function" and loadstring) or (type(load) == "function" and load)
+	if not fn then return nil, "Sem loadstring" end
+	local ok, chunk = pcall(fn, src, chunkName)
+	if not ok or type(chunk) ~= "function" then return nil, tostring(chunk) end
+	return chunk, nil
 end
 
 local function autoSuggestDevice()
@@ -116,9 +116,8 @@ local function showSplash()
 	author.Text = AUTHOR; author.TextColor3 = Color3.fromRGB(185, 105, 255); author.TextTransparency = 1; author.Font = Enum.Font.GothamBold; author.TextSize = 32
 
 	pcall(function()
-		local snd = Instance.new("Sound")
-		snd.SoundId = "rbxassetid://4590662766"; snd.Volume = 0.4; snd.PlaybackSpeed = 1.05; snd.Parent = SoundService
-		snd:Play(); task.delay(1.5, function() pcall(function() snd:Destroy() end) end)
+		local s = Instance.new("Sound"); s.SoundId = "rbxassetid://4590662766"; s.Volume = 0.4; s.PlaybackSpeed = 1.05; s.Parent = SoundService; s:Play()
+		task.delay(1.5, function() pcall(function() s:Destroy() end) end)
 	end)
 
 	TweenService:Create(madeBy, TweenInfo.new(0.42), { TextTransparency = 0, Position = UDim2.new(0, 0, 0.5, -44) }):Play()
@@ -137,37 +136,20 @@ showSplash()
 -- 2) Loading com headbop
 local loadGui = Instance.new("ScreenGui")
 loadGui.Name = "AnimHub_Loading"; loadGui.ResetOnSpawn = false; loadGui.IgnoreGuiInset = true; loadGui.DisplayOrder = 999; loadGui.Parent = PlayerGui
-
-local panel = Instance.new("Frame", loadGui)
-panel.Size = UDim2.fromOffset(420, 176); panel.Position = UDim2.new(0.5, -210, 0.5, -88)
-panel.BackgroundColor3 = Color3.fromRGB(18, 16, 24); panel.BorderSizePixel = 0
+local panel = Instance.new("Frame", loadGui); panel.Size = UDim2.fromOffset(420, 176); panel.Position = UDim2.new(0.5, -210, 0.5, -88); panel.BackgroundColor3 = Color3.fromRGB(18, 16, 24); panel.BorderSizePixel = 0
 Instance.new("UICorner", panel).CornerRadius = UDim.new(0, 14)
 local pStroke = Instance.new("UIStroke", panel); pStroke.Color = Color3.fromRGB(45, 212, 191); pStroke.Thickness = 1.6
 
 local iconX, iconY = 16, 22
-local icon = Instance.new("ImageLabel", panel)
-icon.Size = UDim2.fromOffset(68, 68); icon.Position = UDim2.fromOffset(iconX, iconY)
-icon.BackgroundColor3 = Color3.fromRGB(34, 28, 42); icon.Image = ICON_ASSET_ID; icon.ScaleType = Enum.ScaleType.Crop
+local icon = Instance.new("ImageLabel", panel); icon.Size = UDim2.fromOffset(68, 68); icon.Position = UDim2.fromOffset(iconX, iconY); icon.BackgroundColor3 = Color3.fromRGB(34, 28, 42); icon.Image = ICON_ASSET_ID; icon.ScaleType = Enum.ScaleType.Crop
 Instance.new("UICorner", icon).CornerRadius = UDim.new(1, 0)
 
-local title = Instance.new("TextLabel", panel)
-title.Size = UDim2.new(1, -112, 0, 24); title.Position = UDim2.fromOffset(96, 18); title.BackgroundTransparency = 1
-title.Text = "ANIM HUB"; title.TextColor3 = Color3.new(1, 1, 1); title.Font = Enum.Font.GothamBold; title.TextSize = 18; title.TextXAlignment = Enum.TextXAlignment.Left
+local title = Instance.new("TextLabel", panel); title.Size = UDim2.new(1, -112, 0, 24); title.Position = UDim2.fromOffset(96, 18); title.BackgroundTransparency = 1; title.Text = "ANIM HUB (R6)"; title.TextColor3 = Color3.new(1, 1, 1); title.Font = Enum.Font.GothamBold; title.TextSize = 18; title.TextXAlignment = Enum.TextXAlignment.Left
+local credit = Instance.new("TextLabel", panel); credit.Size = UDim2.new(1, -112, 0, 18); credit.Position = UDim2.fromOffset(96, 42); credit.BackgroundTransparency = 1; credit.Text = "made by " .. AUTHOR; credit.TextColor3 = Color3.fromRGB(185, 105, 255); credit.Font = Enum.Font.GothamSemibold; credit.TextSize = 12; credit.TextXAlignment = Enum.TextXAlignment.Left
+local statusLbl = Instance.new("TextLabel", panel); statusLbl.Size = UDim2.new(1, -112, 0, 34); statusLbl.Position = UDim2.fromOffset(96, 66); statusLbl.BackgroundTransparency = 1; statusLbl.Text = "Carregando hub.lua..."; statusLbl.TextColor3 = Color3.fromRGB(226, 232, 240); statusLbl.Font = Enum.Font.Gotham; statusLbl.TextSize = 11; statusLbl.TextWrapped = true; statusLbl.TextXAlignment = Enum.TextXAlignment.Left
 
-local credit = Instance.new("TextLabel", panel)
-credit.Size = UDim2.new(1, -112, 0, 18); credit.Position = UDim2.fromOffset(96, 42); credit.BackgroundTransparency = 1
-credit.Text = "made by " .. AUTHOR; credit.TextColor3 = Color3.fromRGB(185, 105, 255); credit.Font = Enum.Font.GothamSemibold; credit.TextSize = 12; credit.TextXAlignment = Enum.TextXAlignment.Left
-
-local statusLbl = Instance.new("TextLabel", panel)
-statusLbl.Size = UDim2.new(1, -112, 0, 34); statusLbl.Position = UDim2.fromOffset(96, 66); statusLbl.BackgroundTransparency = 1
-statusLbl.Text = "Baixando hub.lua..."; statusLbl.TextColor3 = Color3.fromRGB(226, 232, 240); statusLbl.Font = Enum.Font.Gotham; statusLbl.TextSize = 11; statusLbl.TextWrapped = true; statusLbl.TextXAlignment = Enum.TextXAlignment.Left
-
-local barBg = Instance.new("Frame", panel)
-barBg.Size = UDim2.new(1, -32, 0, 10); barBg.Position = UDim2.new(0, 16, 1, -28); barBg.BackgroundColor3 = Color3.fromRGB(36, 30, 48); barBg.BorderSizePixel = 0
-Instance.new("UICorner", barBg).CornerRadius = UDim.new(1, 0)
-local barFill = Instance.new("Frame", barBg)
-barFill.Size = UDim2.new(0.1, 0, 1, 0); barFill.BackgroundColor3 = Color3.fromRGB(45, 212, 191); barFill.BorderSizePixel = 0
-Instance.new("UICorner", barFill).CornerRadius = UDim.new(1, 0)
+local barBg = Instance.new("Frame", panel); barBg.Size = UDim2.new(1, -32, 0, 10); barBg.Position = UDim2.new(0, 16, 1, -28); barBg.BackgroundColor3 = Color3.fromRGB(36, 30, 48); barBg.BorderSizePixel = 0; Instance.new("UICorner", barBg).CornerRadius = UDim.new(1, 0)
+local barFill = Instance.new("Frame", barBg); barFill.Size = UDim2.new(0.15, 0, 1, 0); barFill.BackgroundColor3 = Color3.fromRGB(45, 212, 191); barFill.BorderSizePixel = 0; Instance.new("UICorner", barFill).CornerRadius = UDim.new(1, 0)
 
 local bopActive, bopClock = true, 0
 local bopConn = RunService.RenderStepped:Connect(function(dt)
@@ -182,62 +164,32 @@ local function setProgress(ratio, msg)
 	if msg then statusLbl.Text = msg end
 end
 
-local hubSrc, usedPath, lastErr = nil, nil, "hub.lua nao encontrado"
-for i, path in ipairs(HUB_CANDIDATES) do
-	setProgress(0.2 + i * 0.25, "Baixando " .. path .. "...")
-	local src, err = fetchRaw(path)
-	if src then hubSrc = src; usedPath = path; break end
-	lastErr = err or lastErr
-end
-
-if not hubSrc and type(isfile) == "function" and type(readfile) == "function" and isfile(LOCAL_HUB_FILE) then
-	local okRead, localSrc = pcall(readfile, LOCAL_HUB_FILE)
-	if okRead and type(localSrc) == "string" and #localSrc >= 20 then
-		hubSrc = localSrc; usedPath = LOCAL_HUB_FILE
-	end
-end
-
-if not hubSrc and type(_G.AnimHubSource) == "string" and #_G.AnimHubSource >= 20 then
-	hubSrc = _G.AnimHubSource; usedPath = "_G.AnimHubSource"
-end
-
+local hubSrc, hubErr = fetchRaw("hub.lua")
 if not hubSrc then
-	bopActive = false
-	if bopConn then pcall(function() bopConn:Disconnect() end) end
-	barFill.BackgroundColor3 = Color3.fromRGB(239, 68, 68)
-	setProgress(1, "Erro: " .. tostring(lastErr))
+	bopActive = false; if bopConn then pcall(function() bopConn:Disconnect() end) end
+	barFill.BackgroundColor3 = Color3.fromRGB(239, 68, 68); setProgress(1, "Erro: " .. tostring(hubErr))
 	return
 end
 
-setProgress(0.88, "Compilando " .. tostring(usedPath) .. "...")
-local hubFn, compErr = compileSource(hubSrc, "@" .. tostring(usedPath))
+setProgress(0.75, "Compilando hub.lua...")
+local hubFn, compErr = compileSource(hubSrc, "@hub.lua")
 if not hubFn then
-	bopActive = false
-	if bopConn then pcall(function() bopConn:Disconnect() end) end
-	barFill.BackgroundColor3 = Color3.fromRGB(239, 68, 68)
-	setProgress(1, "Sintaxe: " .. tostring(compErr))
+	bopActive = false; if bopConn then pcall(function() bopConn:Disconnect() end) end
+	barFill.BackgroundColor3 = Color3.fromRGB(239, 68, 68); setProgress(1, "Sintaxe: " .. tostring(compErr))
 	return
 end
 
 setProgress(1, "Pronto!")
 task.wait(0.2)
-bopActive = false
-if bopConn then pcall(function() bopConn:Disconnect() end) end
+bopActive = false; if bopConn then pcall(function() bopConn:Disconnect() end) end
 if loadGui.Parent then pcall(function() loadGui:Destroy() end) end
 
 -- 3) Seletor de dispositivo
 local suggested = autoSuggestDevice()
-local pickerGui = Instance.new("ScreenGui")
-pickerGui.Name = "AnimHub_Picker"; pickerGui.ResetOnSpawn = false; pickerGui.IgnoreGuiInset = true; pickerGui.DisplayOrder = 999; pickerGui.Parent = PlayerGui
-local box = Instance.new("Frame", pickerGui)
-box.Size = UDim2.fromOffset(410, 290); box.Position = UDim2.new(0.5, -205, 0.5, -145); box.BackgroundColor3 = Color3.fromRGB(18, 16, 24); box.BorderSizePixel = 0
-Instance.new("UICorner", box).CornerRadius = UDim.new(0, 14)
+local pickerGui = Instance.new("ScreenGui"); pickerGui.Name = "AnimHub_Picker"; pickerGui.ResetOnSpawn = false; pickerGui.IgnoreGuiInset = true; pickerGui.DisplayOrder = 999; pickerGui.Parent = PlayerGui
+local box = Instance.new("Frame", pickerGui); box.Size = UDim2.fromOffset(410, 290); box.Position = UDim2.new(0.5, -205, 0.5, -145); box.BackgroundColor3 = Color3.fromRGB(18, 16, 24); box.BorderSizePixel = 0; Instance.new("UICorner", box).CornerRadius = UDim.new(0, 14)
 local bStroke = Instance.new("UIStroke", box); bStroke.Color = Color3.fromRGB(185, 105, 255); bStroke.Thickness = 1.5
-
-local pTitle = Instance.new("TextLabel", box)
-pTitle.Size = UDim2.new(1, -24, 0, 28); pTitle.Position = UDim2.fromOffset(12, 12); pTitle.BackgroundTransparency = 1
-pTitle.Text = "Dispositivo • Sugestao: " .. suggested; pTitle.TextColor3 = Color3.new(1, 1, 1); pTitle.Font = Enum.Font.GothamBold; pTitle.TextSize = 15; pTitle.TextXAlignment = Enum.TextXAlignment.Left
-
+local pTitle = Instance.new("TextLabel", box); pTitle.Size = UDim2.new(1, -24, 0, 28); pTitle.Position = UDim2.fromOffset(12, 12); pTitle.BackgroundTransparency = 1; pTitle.Text = "Dispositivo • Sugestao: " .. suggested; pTitle.TextColor3 = Color3.new(1, 1, 1); pTitle.Font = Enum.Font.GothamBold; pTitle.TextSize = 15; pTitle.TextXAlignment = Enum.TextXAlignment.Left
 local grid = Instance.new("Frame", box); grid.Size = UDim2.new(1, -24, 1, -56); grid.Position = UDim2.fromOffset(12, 46); grid.BackgroundTransparency = 1
 local layout = Instance.new("UIGridLayout", grid); layout.CellSize = UDim2.new(0.5, -6, 0.5, -6); layout.CellPadding = UDim2.fromOffset(12, 12)
 
@@ -249,7 +201,6 @@ for _, opt in ipairs(DEVICE_OPTIONS) do
 	Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 10)
 	btn.MouseButton1Click:Connect(function() chosen = opt.id; done = true end)
 end
-
 while not done and pickerGui.Parent do task.wait(0.05) end
 if pickerGui.Parent then pcall(function() pickerGui:Destroy() end) end
 if not chosen then return end
@@ -258,6 +209,7 @@ pcall(hubFn, {
 	repoRaw = REPO_RAW,
 	buildId = BUILD_ID,
 	fetchRaw = fetchRaw,
+	compileSource = compileSource,
 	device = chosen,
 	isVR = (chosen == "VR"),
 	author = AUTHOR,
